@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { X, Plus, Copy, Search, ImageIcon, Video, Trash2 } from "lucide-react";
 import { motion } from "motion/react";
+import { uploadQuizMedia } from "../api/teacher";
 
 interface CreateQuizModalProps {
   open: boolean;
   onClose: () => void;
   onSave: (quiz: any) => void;
+  onQuizCreated?: (quiz: any) => void; // Callback after quiz is created
 }
 
 type CreationMode = "scratch" | "import";
@@ -17,10 +19,11 @@ interface Question {
   question: string;
   options?: string[];
   correctAnswer?: string | number;
-  media?: { type: "image" | "video"; file?: File };
+  points?: number;
+  media?: { type: "image" | "video"; url: string };
 }
 
-export function CreateQuizModal({ open, onClose, onSave }: CreateQuizModalProps) {
+export function CreateQuizModal({ open, onClose, onSave, onQuizCreated }: CreateQuizModalProps) {
   const [mode, setMode] = useState<CreationMode>("scratch");
   const [formData, setFormData] = useState({
     title: "",
@@ -31,6 +34,13 @@ export function CreateQuizModal({ open, onClose, onSave }: CreateQuizModalProps)
   const [questions, setQuestions] = useState<Question[]>([]);
   const [currentQuestion, setCurrentQuestion] = useState<Question | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      resetForm();
+    }
+  }, [open]);
 
   // Mock previous quizzes
   const previousQuizzes = [
@@ -40,16 +50,16 @@ export function CreateQuizModal({ open, onClose, onSave }: CreateQuizModalProps)
     { id: 4, title: "Geometry Quiz", grade: 6, questions: 8, date: "Dec 5, 2025" },
   ];
 
-  const quizTypes: { value: QuizType; label: string; description: string }[] = [
+  const quizTypes: { value: QuizType; label: string; description: string; disabled?: boolean }[] = [
     { value: "multiple-choice", label: "Multiple Choice", description: "Question with multiple answer options" },
     { value: "true-false", label: "True or False", description: "Simple true/false questions" },
-    { value: "puzzle", label: "Puzzle", description: "Interactive puzzle activities" },
-    { value: "poll", label: "Poll", description: "Quick opinion gathering" },
-    { value: "scale", label: "Scale", description: "Rating scale questions" },
-    { value: "word-cloud", label: "Word Cloud", description: "Collaborative word collection" },
-    { value: "drop-pin", label: "Drop Pin", description: "Location-based questions" },
     { value: "open-ended", label: "Open-Ended", description: "Free-form text answers" },
-    { value: "brainstorm", label: "Brainstorming", description: "Idea generation activity" },
+    { value: "puzzle", label: "Puzzle", description: "Interactive puzzle activities", disabled: true },
+    { value: "poll", label: "Poll", description: "Quick opinion gathering", disabled: true },
+    { value: "scale", label: "Scale", description: "Rating scale questions", disabled: true },
+    { value: "word-cloud", label: "Word Cloud", description: "Collaborative word collection", disabled: true },
+    { value: "drop-pin", label: "Drop Pin", description: "Location-based questions", disabled: true },
+    { value: "brainstorm", label: "Brainstorming", description: "Idea generation activity", disabled: true },
   ];
 
   const handleAddQuestion = (type: QuizType) => {
@@ -58,12 +68,38 @@ export function CreateQuizModal({ open, onClose, onSave }: CreateQuizModalProps)
       type,
       question: "",
       options: type === "multiple-choice" ? ["", "", "", ""] : type === "true-false" ? ["True", "False"] : undefined,
+      points: 1, // Default to 1 point
     };
     setCurrentQuestion(newQuestion);
   };
 
   const handleSaveQuestion = () => {
     if (currentQuestion) {
+      // Validate question
+      if (!currentQuestion.question.trim()) {
+        alert("Please enter a question");
+        return;
+      }
+
+      // Validate multiple choice
+      if (currentQuestion.type === "multiple-choice") {
+        const hasEmptyOption = currentQuestion.options?.some(opt => !opt.trim());
+        if (hasEmptyOption) {
+          alert("Please fill in all answer options");
+          return;
+        }
+        if (currentQuestion.correctAnswer === undefined) {
+          alert("Please select the correct answer");
+          return;
+        }
+      }
+
+      // Validate true/false
+      if (currentQuestion.type === "true-false" && !currentQuestion.correctAnswer) {
+        alert("Please select the correct answer (True or False)");
+        return;
+      }
+
       setQuestions([...questions, currentQuestion]);
       setCurrentQuestion(null);
     }
@@ -73,22 +109,93 @@ export function CreateQuizModal({ open, onClose, onSave }: CreateQuizModalProps)
     setQuestions(questions.filter((q) => q.id !== id));
   };
 
-  const handleMediaUpload = (type: "image" | "video", file: File) => {
+  const handleEditQuestion = (question: Question) => {
+    setCurrentQuestion(question);
+    setQuestions(questions.filter((q) => q.id !== question.id));
+  };
+
+  const resetForm = () => {
+    setFormData({
+      title: "",
+      grade: "",
+      timeLimit: "",
+      description: "",
+    });
+    setQuestions([]);
+    setCurrentQuestion(null);
+    setSearchQuery("");
+    setMode("scratch");
+  };
+
+  const handleClose = () => {
+    resetForm();
+    onClose();
+  };
+
+  const handleMediaUpload = async (type: "image" | "video", file: File) => {
     if (currentQuestion) {
-      setCurrentQuestion({
-        ...currentQuestion,
-        media: { type, file },
-      });
+      try {
+        setUploadingMedia(true);
+        // Upload file and get URL
+        const uploadedFile = await uploadQuizMedia(file);
+        setCurrentQuestion({
+          ...currentQuestion,
+          media: { type, url: uploadedFile.url },
+        });
+      } catch (error) {
+        console.error("Failed to upload media:", error);
+        alert("Failed to upload media file. Please try again.");
+      } finally {
+        setUploadingMedia(false);
+      }
     }
   };
 
   const handleSaveQuiz = () => {
-    onSave({
-      ...formData,
-      questions,
-      createdAt: new Date().toISOString(),
+    // Validate required fields
+    if (!formData.title || !formData.grade) {
+      alert("Please fill in quiz title and grade level");
+      return;
+    }
+
+    if (questions.length === 0) {
+      alert("Please add at least one question");
+      return;
+    }
+
+    // Format questions for backend
+    const formattedQuestions = questions.map((q) => {
+      let correctAnswer = q.correctAnswer?.toString();
+      
+      // For multiple choice, convert index to actual option text
+      if (q.type === 'multiple-choice' && q.options && typeof q.correctAnswer === 'number') {
+        correctAnswer = q.options[q.correctAnswer];
+      }
+      
+      return {
+        question: q.question,
+        type: q.type, // Keep the dash format (multiple-choice, true-false, open-ended)
+        options: q.options,
+        correctAnswer: correctAnswer,
+        points: q.points || 1, // Default to 1 point
+        media: q.media ? {
+          type: q.media.type,
+          url: q.media.url
+        } : undefined
+      };
     });
-    onClose();
+
+    const quizData = {
+      ...formData,
+      questions: formattedQuestions,
+    };
+
+    onSave(quizData);
+    
+    // Trigger assignment modal if callback is provided
+    if (onQuizCreated) {
+      onQuizCreated(quizData);
+    }
   };
 
   const handleImportQuiz = (quizId: number) => {
@@ -100,7 +207,7 @@ export function CreateQuizModal({ open, onClose, onSave }: CreateQuizModalProps)
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={handleClose} />
       
       <motion.div
         initial={{ opacity: 0, scale: 0.95 }}
@@ -112,7 +219,7 @@ export function CreateQuizModal({ open, onClose, onSave }: CreateQuizModalProps)
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-2xl font-bold">Create New Quiz</h2>
             <button
-              onClick={onClose}
+              onClick={handleClose}
               className="p-2 hover:bg-white/20 rounded-lg transition-colors"
             >
               <X className="w-6 h-6" />
@@ -215,14 +322,18 @@ export function CreateQuizModal({ open, onClose, onSave }: CreateQuizModalProps)
                       {questions.map((q, index) => (
                         <div
                           key={q.id}
-                          className="flex items-center justify-between p-4 bg-gray-50 rounded-xl"
+                          className="flex items-center justify-between p-4 bg-gray-50 rounded-xl hover:bg-gray-100 transition-colors"
                         >
-                          <div className="flex-1">
+                          <div 
+                            className="flex-1 cursor-pointer"
+                            onClick={() => handleEditQuestion(q)}
+                          >
                             <p className="font-medium">
                               {index + 1}. {q.question || "Untitled Question"}
                             </p>
                             <p className="text-sm text-gray-600">
                               Type: {quizTypes.find((t) => t.value === q.type)?.label}
+                              {q.correctAnswer !== undefined && ` • Answer: ${q.correctAnswer}`}
                             </p>
                           </div>
                           <button
@@ -243,8 +354,13 @@ export function CreateQuizModal({ open, onClose, onSave }: CreateQuizModalProps)
                       {quizTypes.map((type) => (
                         <button
                           key={type.value}
-                          onClick={() => handleAddQuestion(type.value)}
-                          className="p-4 border-2 border-gray-200 rounded-xl hover:border-purple-500 hover:bg-purple-50 transition-all text-left"
+                          onClick={() => !type.disabled && handleAddQuestion(type.value)}
+                          disabled={type.disabled}
+                          className={`p-4 border-2 rounded-xl transition-all text-left ${
+                            type.disabled
+                              ? 'border-gray-200 bg-gray-50 opacity-50 cursor-not-allowed'
+                              : 'border-gray-200 hover:border-purple-500 hover:bg-purple-50'
+                          }`}
                         >
                           <p className="font-medium mb-1">{type.label}</p>
                           <p className="text-xs text-gray-600">{type.description}</p>
@@ -287,40 +403,61 @@ export function CreateQuizModal({ open, onClose, onSave }: CreateQuizModalProps)
 
                   {/* Media Upload for Multiple Choice */}
                   {currentQuestion.type === "multiple-choice" && (
-                    <div className="flex gap-3">
-                      <label className="flex-1 flex flex-col items-center justify-center h-32 border-2 border-dashed border-blue-300 rounded-lg cursor-pointer bg-blue-50 hover:bg-blue-100 transition-colors">
-                        <ImageIcon className="w-8 h-8 text-blue-600 mb-2" />
-                        <span className="text-sm text-blue-600">Add Image</span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={(e) =>
-                            e.target.files?.[0] && handleMediaUpload("image", e.target.files[0])
-                          }
-                          className="hidden"
-                        />
-                      </label>
-                      <label className="flex-1 flex flex-col items-center justify-center h-32 border-2 border-dashed border-purple-300 rounded-lg cursor-pointer bg-purple-50 hover:bg-purple-100 transition-colors">
-                        <Video className="w-8 h-8 text-purple-600 mb-2" />
-                        <span className="text-sm text-purple-600">Add Video</span>
-                        <input
-                          type="file"
-                          accept="video/*"
-                          onChange={(e) =>
-                            e.target.files?.[0] && handleMediaUpload("video", e.target.files[0])
-                          }
-                          className="hidden"
-                        />
-                      </label>
-                    </div>
+                    <>
+                      {uploadingMedia ? (
+                        <div className="flex items-center justify-center h-32 bg-gray-50 rounded-lg">
+                          <div className="text-center">
+                            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-purple-600 mx-auto mb-2"></div>
+                            <p className="text-sm text-gray-600">Uploading media...</p>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex gap-3">
+                          <label className="flex-1 flex flex-col items-center justify-center h-32 border-2 border-dashed border-blue-300 rounded-lg cursor-pointer bg-blue-50 hover:bg-blue-100 transition-colors">
+                            <ImageIcon className="w-8 h-8 text-blue-600 mb-2" />
+                            <span className="text-sm text-blue-600">Add Image</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={(e) =>
+                                e.target.files?.[0] && handleMediaUpload("image", e.target.files[0])
+                              }
+                              className="hidden"
+                              disabled={uploadingMedia}
+                            />
+                          </label>
+                          <label className="flex-1 flex flex-col items-center justify-center h-32 border-2 border-dashed border-purple-300 rounded-lg cursor-pointer bg-purple-50 hover:bg-purple-100 transition-colors">
+                            <Video className="w-8 h-8 text-purple-600 mb-2" />
+                            <span className="text-sm text-purple-600">Add Video</span>
+                            <input
+                              type="file"
+                              accept="video/*"
+                              onChange={(e) =>
+                                e.target.files?.[0] && handleMediaUpload("video", e.target.files[0])
+                              }
+                              className="hidden"
+                              disabled={uploadingMedia}
+                            />
+                          </label>
+                        </div>
+                      )}
+                    </>
                   )}
 
-                  {currentQuestion.media && (
+                  {currentQuestion.media && !uploadingMedia && (
                     <div className="p-3 bg-green-50 border border-green-200 rounded-lg">
-                      <p className="text-sm text-green-700">
-                        ✓ {currentQuestion.media.type === "image" ? "Image" : "Video"} uploaded:{" "}
-                        {currentQuestion.media.file?.name}
-                      </p>
+                      <div className="flex items-center justify-between">
+                        <p className="text-sm text-green-700">
+                          ✓ {currentQuestion.media.type === "image" ? "Image" : "Video"} uploaded:{" "}
+                          {currentQuestion.media.file?.name}
+                        </p>
+                        <button
+                          onClick={() => setCurrentQuestion({ ...currentQuestion, media: undefined })}
+                          className="text-red-600 hover:text-red-700"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   )}
 
@@ -379,6 +516,16 @@ export function CreateQuizModal({ open, onClose, onSave }: CreateQuizModalProps)
                       >
                         False
                       </button>
+                    </div>
+                  )}
+
+                  {/* Open-Ended Note */}
+                  {currentQuestion.type === "open-ended" && (
+                    <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg">
+                      <p className="text-sm text-blue-800">
+                        <strong>Note:</strong> Students will be able to type their answer in a text field. 
+                        This question type requires manual grading by the teacher.
+                      </p>
                     </div>
                   )}
 
@@ -449,14 +596,14 @@ export function CreateQuizModal({ open, onClose, onSave }: CreateQuizModalProps)
               </p>
               <div className="flex items-center gap-3">
                 <button
-                  onClick={onClose}
+                  onClick={handleClose}
                   className="px-6 py-2 border border-gray-300 rounded-lg hover:bg-gray-100 transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={handleSaveQuiz}
-                  disabled={questions.length === 0}
+                  disabled={questions.length === 0 || !formData.title || !formData.grade}
                   className="px-6 py-2 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-lg hover:shadow-lg transition-shadow disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Create Quiz

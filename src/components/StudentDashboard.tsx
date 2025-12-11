@@ -1,11 +1,13 @@
 import { useState, useEffect } from "react";
 import { motion } from "motion/react";
-import { LogOut, BookOpen, Trophy, Star, Award, Target, TrendingUp, PlayCircle, CheckCircle, GraduationCap, MessageSquare, Plus, Users } from "lucide-react";
+import { LogOut, BookOpen, Trophy, Star, Award, Target, TrendingUp, PlayCircle, CheckCircle, GraduationCap, MessageSquare, Plus, Users, Clock } from "lucide-react";
 import { User } from "../contexts/UserContext";
 import { useUser } from "../contexts/UserContext";
 import { StudentGradesPage } from "./student/StudentGradesPage";
 import { StudentMessagesPage } from "./student/StudentMessagesPage";
 import { AddClassModal } from "./AddClassModal";
+import { LessonViewerModal } from "./student/LessonViewerModal";
+import QuizTakingModal from "./student/QuizTakingModal";
 import * as studentAPI from "../api/student";
 
 interface StudentDashboardProps {
@@ -16,8 +18,14 @@ interface StudentDashboardProps {
 export function StudentDashboard({ user: propUser, onLogout }: StudentDashboardProps) {
   const [activeTab, setActiveTab] = useState<"lessons" | "quizzes" | "progress" | "achievements" | "grades" | "messages" | "classes">("classes");
   const [showAddClassModal, setShowAddClassModal] = useState(false);
+  const [showLessonViewer, setShowLessonViewer] = useState(false);
+  const [selectedLesson, setSelectedLesson] = useState<any>(null);
+  const [showQuizModal, setShowQuizModal] = useState(false);
+  const [selectedQuizId, setSelectedQuizId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [dashboardData, setDashboardData] = useState<any>(null);
+  const [quizzes, setQuizzes] = useState<any[]>([]);
+  const [loadingQuizzes, setLoadingQuizzes] = useState(false);
   const { user, joinClass } = useUser();
   
   const currentUser = user || propUser;
@@ -46,6 +54,45 @@ export function StudentDashboard({ user: propUser, onLogout }: StudentDashboardP
     await loadDashboard(); // Reload dashboard to show new class
   };
 
+  const handleLessonClick = (lesson: any) => {
+    setSelectedLesson(lesson);
+    setShowLessonViewer(true);
+  };
+
+  const handleCompleteLesson = async (lessonId: number, stars: number) => {
+    await studentAPI.completeLesson(lessonId, stars);
+    await loadDashboard(); // Reload to update completion status
+  };
+
+  const handleQuizClick = (quizId: number) => {
+    setSelectedQuizId(quizId);
+    setShowQuizModal(true);
+  };
+
+  const handleQuizComplete = async () => {
+    await loadDashboard(); // Reload to update quiz results
+    await loadQuizzes(); // Reload quizzes
+  };
+
+  const loadQuizzes = async () => {
+    try {
+      setLoadingQuizzes(true);
+      const data = await studentAPI.getQuizzes();
+      setQuizzes(data);
+    } catch (error) {
+      console.error("Failed to load quizzes:", error);
+    } finally {
+      setLoadingQuizzes(false);
+    }
+  };
+
+  // Load quizzes when quiz tab is opened
+  useEffect(() => {
+    if (activeTab === 'quizzes' && quizzes.length === 0 && !loadingQuizzes) {
+      loadQuizzes();
+    }
+  }, [activeTab]);
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -67,6 +114,7 @@ export function StudentDashboard({ user: propUser, onLogout }: StudentDashboardP
     totalLessons: dashboardData?.stats?.totalLessons || 0,
     currentLesson: dashboardData?.currentLesson || "No active lesson",
     lessons: dashboardData?.lessons || [],
+    quizzes: quizzes, // Use state instead of dashboard data
     recentQuizzes: dashboardData?.recentQuizzes || [],
     achievements: dashboardData?.achievements || [],
   };
@@ -279,12 +327,63 @@ export function StudentDashboard({ user: propUser, onLogout }: StudentDashboardP
 
             {/* Lesson List */}
             <div className="bg-white rounded-2xl shadow-lg p-6">
-              <h3 className="font-bold text-lg mb-4">Your Lessons</h3>
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="font-bold text-lg">Your Lessons</h3>
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1 text-sm">
+                    <CheckCircle className="w-4 h-4 text-green-600" />
+                    <span className="font-medium text-green-600">
+                      {studentData.completedLessons}
+                    </span>
+                    <span className="text-gray-500">/ {studentData.totalLessons}</span>
+                  </div>
+                  <div className="w-24 h-2 bg-gray-200 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-green-500 to-emerald-500 rounded-full transition-all duration-500"
+                      style={{ 
+                        width: `${studentData.totalLessons > 0 
+                          ? Math.round((studentData.completedLessons / studentData.totalLessons) * 100) 
+                          : 0}%` 
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
               {studentData.lessons.length > 0 ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {studentData.lessons.map((lesson) => (
-                    <LessonCard key={lesson.id} lesson={lesson} />
-                  ))}
+                <div className="space-y-6">
+                  {/* Group lessons by class */}
+                  {enrolledClasses.map((classInfo) => {
+                    const classLessons = studentData.lessons.filter(
+                      (lesson) => lesson.classId === classInfo.id
+                    );
+                    
+                    if (classLessons.length === 0) return null;
+                    
+                    return (
+                      <div key={classInfo.id}>
+                        <div className="flex items-center gap-3 mb-3">
+                          <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center">
+                            <BookOpen className="w-5 h-5 text-blue-600" />
+                          </div>
+                          <div>
+                            <h4 className="font-semibold">{classInfo.className}</h4>
+                            <p className="text-sm text-gray-600">
+                              Grade {classInfo.grade} • {classInfo.subject}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 ml-13">
+                          {classLessons.map((lesson) => (
+                            <LessonCard 
+                              key={lesson.id} 
+                              lesson={lesson}
+                              onClick={() => handleLessonClick(lesson)}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="text-center py-8 text-gray-500">
@@ -302,30 +401,69 @@ export function StudentDashboard({ user: propUser, onLogout }: StudentDashboardP
             animate={{ opacity: 1, y: 0 }}
             className="space-y-6"
           >
+            {/* Available Quizzes */}
             <div className="bg-white rounded-2xl shadow-lg p-6">
-              <h3 className="font-bold text-lg mb-4">Recent Quiz Results</h3>
-              {studentData.recentQuizzes.length > 0 ? (
+              <h3 className="font-bold text-lg mb-4">Available Quizzes</h3>
+              {loadingQuizzes ? (
+                <div className="text-center py-12">
+                  <div className="w-12 h-12 border-4 border-purple-600 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+                  <p className="text-gray-600">Loading quizzes...</p>
+                </div>
+              ) : studentData.quizzes.length > 0 ? (
+                <div className="space-y-6">
+                  {/* Group quizzes by class */}
+                  {enrolledClasses.map((classInfo) => {
+                    const classQuizzes = studentData.quizzes.filter(
+                      (quiz) => quiz.classId === classInfo.id
+                    );
+                    
+                    if (classQuizzes.length === 0) return null;
+                    
+                    return (
+                      <div key={classInfo.id}>
+                        <div className="flex items-center gap-3 mb-3">
+                          <div className="w-10 h-10 rounded-lg bg-purple-100 flex items-center justify-center">
+                            <Target className="w-5 h-5 text-purple-600" />
+                          </div>
+                          <div>
+                            <h4 className="font-semibold">{classInfo.className}</h4>
+                            <p className="text-sm text-gray-600">
+                              Grade {classInfo.grade} • {classInfo.subject}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 ml-13">
+                          {classQuizzes.map((quiz) => (
+                            <QuizCard 
+                              key={quiz.id} 
+                              quiz={quiz}
+                              onClick={() => handleQuizClick(quiz.id)}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="text-center py-8 text-gray-500">
+                  <Target className="w-16 h-16 mx-auto mb-4 opacity-50" />
+                  <p>No quizzes available yet. Your teacher will assign quizzes soon!</p>
+                </div>
+              )}
+            </div>
+
+            {/* Recent Quiz Results */}
+            {!loadingQuizzes && studentData.recentQuizzes.length > 0 && (
+              <div className="bg-white rounded-2xl shadow-lg p-6">
+                <h3 className="font-bold text-lg mb-4">Recent Quiz Results</h3>
                 <div className="space-y-3">
                   {studentData.recentQuizzes.map((quiz) => (
                     <QuizResult key={quiz.id} quiz={quiz} />
                   ))}
                 </div>
-              ) : (
-                <div className="text-center py-8 text-gray-500">
-                  <Target className="w-16 h-16 mx-auto mb-4 opacity-50" />
-                  <p>No quiz results yet. Take a quiz to see your scores!</p>
-                </div>
-              )}
-            </div>
-
-            <div className="bg-gradient-to-br from-blue-600 to-purple-600 rounded-2xl p-8 text-white text-center">
-              <Trophy className="w-16 h-16 mx-auto mb-4" />
-              <h3 className="text-2xl font-bold mb-2">Ready for a Challenge?</h3>
-              <p className="mb-6 opacity-90">Test your knowledge with a new quiz!</p>
-              <button className="px-6 py-3 bg-white text-blue-600 rounded-lg hover:shadow-lg transition-shadow">
-                Take a Quiz
-              </button>
-            </div>
+              </div>
+            )}
           </motion.div>
         )}
 
@@ -478,6 +616,32 @@ export function StudentDashboard({ user: propUser, onLogout }: StudentDashboardP
         onClose={() => setShowAddClassModal(false)}
         onAddClass={handleAddClass}
       />
+
+      {/* Lesson Viewer Modal */}
+      {selectedLesson && (
+        <LessonViewerModal
+          isOpen={showLessonViewer}
+          onClose={() => {
+            setShowLessonViewer(false);
+            setSelectedLesson(null);
+          }}
+          lesson={selectedLesson}
+          onComplete={handleCompleteLesson}
+        />
+      )}
+
+      {/* Quiz Taking Modal */}
+      {selectedQuizId && (
+        <QuizTakingModal
+          isOpen={showQuizModal}
+          onClose={() => {
+            setShowQuizModal(false);
+            setSelectedQuizId(null);
+          }}
+          quizId={selectedQuizId}
+          onQuizComplete={handleQuizComplete}
+        />
+      )}
     </div>
   );
 }
@@ -527,13 +691,23 @@ interface LessonCardProps {
   lesson: {
     id: number;
     title: string;
+    grade?: number;
+    description?: string;
     completed: boolean;
     stars: number;
     locked: boolean;
+    files?: any[];
+    className?: string;
   };
 }
 
-function LessonCard({ lesson }: LessonCardProps) {
+interface LessonCardInternalProps extends LessonCardProps {
+  onClick: () => void;
+}
+
+function LessonCard({ lesson, onClick }: LessonCardInternalProps) {
+  const hasFiles = lesson.files && lesson.files.length > 0;
+  
   return (
     <div
       className={`p-4 rounded-xl border-2 transition-all ${
@@ -546,41 +720,141 @@ function LessonCard({ lesson }: LessonCardProps) {
     >
       <div className="flex items-start justify-between mb-2">
         <div className="flex-1">
-          <h4 className="font-medium mb-1">{lesson.title}</h4>
-          <div className="flex items-center gap-1">
-            {[1, 2, 3].map((star) => (
-              <Star
-                key={star}
-                className={`w-4 h-4 ${
-                  star <= lesson.stars
-                    ? "fill-yellow-400 text-yellow-400"
-                    : "text-gray-300"
-                }`}
-              />
-            ))}
+          <div className="flex items-center gap-2 mb-1">
+            <h4 className="font-medium">{lesson.title}</h4>
+            {lesson.grade && (
+              <span className="text-xs px-2 py-0.5 bg-purple-100 text-purple-700 rounded-full">
+                Grade {lesson.grade}
+              </span>
+            )}
+          </div>
+          {lesson.description && (
+            <p className="text-xs text-gray-600 mb-2 line-clamp-2">
+              {lesson.description}
+            </p>
+          )}
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1">
+              {[1, 2, 3].map((star) => (
+                <Star
+                  key={star}
+                  className={`w-4 h-4 ${
+                    star <= lesson.stars
+                      ? "fill-yellow-400 text-yellow-400"
+                      : "text-gray-300"
+                  }`}
+                />
+              ))}
+            </div>
+            {hasFiles && (
+              <span className="text-xs text-gray-500">
+                📎 {lesson.files.length} file{lesson.files.length > 1 ? 's' : ''}
+              </span>
+            )}
           </div>
         </div>
         {lesson.completed ? (
-          <CheckCircle className="w-6 h-6 text-green-600" />
+          <CheckCircle className="w-6 h-6 text-green-600 flex-shrink-0" />
         ) : lesson.locked ? (
-          <div className="w-6 h-6 bg-gray-400 rounded-full flex items-center justify-center text-white text-xs">
+          <div className="w-6 h-6 bg-gray-400 rounded-full flex items-center justify-center text-white text-xs flex-shrink-0">
             🔒
           </div>
         ) : (
-          <PlayCircle className="w-6 h-6 text-blue-600" />
+          <PlayCircle className="w-6 h-6 text-blue-600 flex-shrink-0" />
         )}
       </div>
       {!lesson.locked && (
         <button
+          onClick={onClick}
           className={`w-full py-2 rounded-lg text-sm font-medium ${
             lesson.completed
-              ? "bg-green-600 text-white"
+              ? "bg-green-600 text-white hover:bg-green-700"
               : "bg-blue-600 text-white hover:bg-blue-700"
           }`}
         >
-          {lesson.completed ? "Review" : "Start"}
+          {lesson.completed ? "Review" : "Start Lesson"}
         </button>
       )}
+    </div>
+  );
+}
+
+interface QuizCardProps {
+  quiz: {
+    id: number;
+    title: string;
+    description?: string;
+    totalPoints: number;
+    timeLimit: number;
+    questionCount: number;
+    completed: boolean;
+    bestScore?: number;
+    attempts?: number;
+    dueDate?: string;
+  };
+  onClick: () => void;
+}
+
+function QuizCard({ quiz, onClick }: QuizCardProps) {
+  const isDueSoon = quiz.dueDate && new Date(quiz.dueDate) < new Date(Date.now() + 24 * 60 * 60 * 1000);
+  
+  return (
+    <div
+      className={`p-4 rounded-xl border-2 transition-all ${
+        quiz.completed
+          ? "bg-green-50 border-green-300"
+          : isDueSoon
+          ? "bg-orange-50 border-orange-300"
+          : "bg-purple-50 border-purple-300 hover:shadow-md cursor-pointer"
+      }`}
+    >
+      <div className="flex items-start justify-between mb-3">
+        <div className="flex-1">
+          <h4 className="font-medium mb-1">{quiz.title}</h4>
+          {quiz.description && (
+            <p className="text-xs text-gray-600 mb-2 line-clamp-2">
+              {quiz.description}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2 text-xs text-gray-600">
+            <span className="flex items-center gap-1">
+              <Target className="w-3 h-3" />
+              {quiz.questionCount} questions
+            </span>
+            <span className="flex items-center gap-1">
+              <Clock className="w-3 h-3" />
+              {quiz.timeLimit} min
+            </span>
+            <span className="flex items-center gap-1">
+              <Trophy className="w-3 h-3" />
+              {quiz.totalPoints} pts
+            </span>
+          </div>
+          {quiz.dueDate && (
+            <p className={`text-xs mt-2 ${isDueSoon ? 'text-orange-600 font-medium' : 'text-gray-500'}`}>
+              Due: {new Date(quiz.dueDate).toLocaleDateString()}
+            </p>
+          )}
+        </div>
+        {quiz.completed && quiz.bestScore !== undefined && (
+          <div className="text-right ml-2">
+            <p className="text-2xl font-bold text-green-600">{quiz.bestScore}%</p>
+            <p className="text-xs text-gray-500">{quiz.attempts} attempt{quiz.attempts !== 1 ? 's' : ''}</p>
+          </div>
+        )}
+      </div>
+      <button
+        onClick={onClick}
+        className={`w-full py-2 rounded-lg text-sm font-medium ${
+          quiz.completed
+            ? "bg-green-600 text-white hover:bg-green-700"
+            : isDueSoon
+            ? "bg-orange-600 text-white hover:bg-orange-700"
+            : "bg-purple-600 text-white hover:bg-purple-700"
+        }`}
+      >
+        {quiz.completed ? "Retake Quiz" : "Start Quiz"}
+      </button>
     </div>
   );
 }

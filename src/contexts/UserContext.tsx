@@ -102,7 +102,7 @@ interface UserContextType {
   markNotificationAsRead: (id: string) => void;
   clearNotifications: () => void;
   joinClass: (classCode: string) => boolean;
-  linkStudent: (studentNumber: string) => boolean;
+  linkStudent: (studentNumber: string) => Promise<boolean>;
   createClass: (className: string, subject: string, grade: number) => TeacherClass;
 }
 
@@ -233,31 +233,43 @@ export function UserProvider({ children }: { children: ReactNode }) {
     return true;
   };
 
-  const linkStudent = (studentNumber: string): boolean => {
-    if (!user || user.role !== "parent") return false;
+  const linkStudent = async (studentNumber: string): Promise<boolean> => {
+    console.log('[UserContext] linkStudent called with:', studentNumber);
+    console.log('[UserContext] Current user:', { id: user?.id, role: user?.role, name: user?.name });
+    
+    if (!user || user.role !== "parent") {
+      console.error('[UserContext] User check failed:', { user: !!user, role: user?.role });
+      return false;
+    }
 
-    const studentToLink = availableStudents[studentNumber.toUpperCase()];
-    if (!studentToLink) return false;
+    try {
+      console.log('[UserContext] Importing parent API...');
+      const { linkStudent: linkStudentAPI } = await import("../api/parent");
+      
+      console.log('[UserContext] Calling linkStudentAPI...');
+      const linkedStudent = await linkStudentAPI(studentNumber);
+      console.log('[UserContext] API returned:', linkedStudent);
 
-    // Check if already linked
-    const alreadyLinked = user.linkedStudents?.some(
-      s => s.studentNumber === studentNumber.toUpperCase()
-    );
-    if (alreadyLinked) return false;
+      const updatedStudents = [...(user.linkedStudents || []), linkedStudent];
+      updateUser({ 
+        linkedStudents: updatedStudents,
+        isNewUser: false 
+      });
 
-    const updatedStudents = [...(user.linkedStudents || []), studentToLink];
-    updateUser({ 
-      linkedStudents: updatedStudents,
-      isNewUser: false 
-    });
+      addNotification({
+        type: "announcement",
+        title: "Student Linked Successfully",
+        message: `You are now monitoring ${linkedStudent.name} (Grade ${linkedStudent.grade})`,
+      });
 
-    addNotification({
-      type: "announcement",
-      title: "Student Linked Successfully",
-      message: `You are now monitoring ${studentToLink.name} (Grade ${studentToLink.grade})`,
-    });
-
-    return true;
+      return true;
+    } catch (error) {
+      console.error('[UserContext] Error linking student:', error);
+      if (error instanceof Error) {
+        console.error('[UserContext] Error message:', error.message);
+      }
+      return false;
+    }
   };
 
   const createClass = (className: string, subject: string, grade: number): TeacherClass => {

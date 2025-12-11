@@ -9,6 +9,7 @@ import { CreateClassModal } from "./CreateClassModal";
 import { ClassDetailsModal } from "./ClassDetailsModal";
 import { LessonActionModal } from "./LessonActionModal";
 import { AssignLessonModal } from "./AssignLessonModal";
+import { AssignQuizModal } from "./AssignQuizModal";
 import { QuizPage } from "./teacher/QuizPage";
 import { ClassroomPage } from "./teacher/ClassroomPage";
 import { MessagePage } from "./teacher/MessagePage";
@@ -32,7 +33,10 @@ export function TeacherDashboard({ user, onLogout }: TeacherDashboardProps) {
   const [selectedLesson, setSelectedLesson] = useState<any>(null);
   const [editingLesson, setEditingLesson] = useState<any>(null);
   const [showAssignLessonModal, setShowAssignLessonModal] = useState(false);
+  const [showAssignQuizModal, setShowAssignQuizModal] = useState(false);
+  const [newlyCreatedQuiz, setNewlyCreatedQuiz] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [quizRefreshKey, setQuizRefreshKey] = useState(0);
   const [dashboardData, setDashboardData] = useState<any>(null);
 
   // Load dashboard data from API
@@ -121,7 +125,7 @@ export function TeacherDashboard({ user, onLogout }: TeacherDashboardProps) {
 
   const handleSaveQuiz = async (quiz: any) => {
     try {
-      await teacherAPI.createQuiz({
+      const result = await teacherAPI.createQuiz({
         title: quiz.title,
         grade: parseInt(quiz.grade),
         description: quiz.description,
@@ -130,8 +134,10 @@ export function TeacherDashboard({ user, onLogout }: TeacherDashboardProps) {
         status: 'draft'
       });
       setShowQuizModal(false);
-      alert("Quiz created successfully!");
-      loadDashboardData(); // Reload data
+      setNewlyCreatedQuiz(result.quiz);
+      setShowAssignQuizModal(true);
+      // Trigger QuizPage to reload
+      setQuizRefreshKey(prev => prev + 1);
     } catch (error) {
       console.error("Failed to create quiz:", error);
       alert("Failed to create quiz");
@@ -201,6 +207,20 @@ export function TeacherDashboard({ user, onLogout }: TeacherDashboardProps) {
     } catch (error) {
       console.error("Failed to assign lesson:", error);
       alert("Failed to assign lesson");
+    }
+  };
+
+  const handleAssignQuiz = async (classIds: string[], dueDate?: string) => {
+    try {
+      await teacherAPI.assignQuiz(newlyCreatedQuiz.id, classIds, dueDate);
+      alert(`Quiz "${newlyCreatedQuiz?.title}" assigned to ${classIds.length} class(es)!`);
+      setShowAssignQuizModal(false);
+      setNewlyCreatedQuiz(null);
+      // Trigger QuizPage to reload
+      setQuizRefreshKey(prev => prev + 1);
+    } catch (error) {
+      console.error("Failed to assign quiz:", error);
+      alert("Failed to assign quiz");
     }
   };
 
@@ -482,7 +502,14 @@ export function TeacherDashboard({ user, onLogout }: TeacherDashboardProps) {
         )}
 
         {activeTab === "quiz" && (
-          <QuizPage onCreateQuiz={() => setShowQuizModal(true)} />
+          <QuizPage 
+            key={quizRefreshKey} // Force reload when quiz is created
+            onCreateQuiz={() => setShowQuizModal(true)}
+            onAssignQuiz={(quiz) => {
+              setNewlyCreatedQuiz(quiz);
+              setShowAssignQuizModal(true);
+            }}
+          />
         )}
 
         {activeTab === "classroom" && (
@@ -645,6 +672,16 @@ export function TeacherDashboard({ user, onLogout }: TeacherDashboardProps) {
         lesson={selectedLesson}
         classes={teacherData.classes}
         onAssign={handleAssignLesson}
+      />
+      <AssignQuizModal
+        open={showAssignQuizModal}
+        onClose={() => {
+          setShowAssignQuizModal(false);
+          setNewlyCreatedQuiz(null);
+        }}
+        quiz={newlyCreatedQuiz}
+        classes={teacherData.classes}
+        onAssign={handleAssignQuiz}
       />
     </div>
   );

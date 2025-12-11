@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from "motion/react";
 interface AddStudentModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onAddStudent: (studentNumber: string) => boolean;
+  onAddStudent: (studentNumber: string) => Promise<boolean>;
 }
 
 export function AddStudentModal({ isOpen, onClose, onAddStudent }: AddStudentModalProps) {
@@ -13,7 +13,7 @@ export function AddStudentModal({ isOpen, onClose, onAddStudent }: AddStudentMod
   const [status, setStatus] = useState<"idle" | "success" | "error">("idle");
   const [errorMessage, setErrorMessage] = useState("");
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
     if (!studentNumber.trim()) {
@@ -22,18 +22,28 @@ export function AddStudentModal({ isOpen, onClose, onAddStudent }: AddStudentMod
       return;
     }
 
-    const success = onAddStudent(studentNumber.toUpperCase());
-    
-    if (success) {
-      setStatus("success");
-      setTimeout(() => {
-        setStudentNumber("");
-        setStatus("idle");
-        onClose();
-      }, 1500);
-    } else {
+    console.log('[AddStudentModal] Submitting student number:', studentNumber);
+
+    try {
+      const success = await onAddStudent(studentNumber.toUpperCase());
+      console.log('[AddStudentModal] Link result:', success);
+      
+      if (success) {
+        setStatus("success");
+        setTimeout(() => {
+          setStudentNumber("");
+          setStatus("idle");
+          onClose();
+        }, 1500);
+      } else {
+        console.error('[AddStudentModal] Link failed - returned false');
+        setStatus("error");
+        setErrorMessage("Student not found or already linked");
+      }
+    } catch (error) {
+      console.error('[AddStudentModal] Link error:', error);
       setStatus("error");
-      setErrorMessage("Invalid student number or already linked. Try: STU001, STU002, STU003");
+      setErrorMessage(error instanceof Error ? error.message : "Failed to link student. Please try again.");
     }
   };
 
@@ -86,16 +96,21 @@ export function AddStudentModal({ isOpen, onClose, onAddStudent }: AddStudentMod
                     type="text"
                     value={studentNumber}
                     onChange={(e) => {
-                      setStudentNumber(e.target.value.toUpperCase());
+                      let value = e.target.value.toUpperCase().trim();
+                      // Auto-format: if user types STU0001, convert to STU-0001
+                      if (value.startsWith('STU') && value.length > 3 && !value.includes('-')) {
+                        value = 'STU-' + value.substring(3);
+                      }
+                      setStudentNumber(value);
                       setStatus("idle");
                       setErrorMessage("");
                     }}
-                    placeholder="e.g., STU001"
+                    placeholder="STU-0001 or STU0001"
                     className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 uppercase"
                     disabled={status === "success"}
                   />
                   <p className="mt-2 text-sm text-gray-500">
-                    Enter your child's student number to monitor their progress
+                    Enter your child's student number (format: STU-0001)
                   </p>
                 </div>
 
@@ -160,14 +175,11 @@ export function AddStudentModal({ isOpen, onClose, onAddStudent }: AddStudentMod
                 </div>
               </form>
 
-              {/* Available Students Info */}
+              {/* Info */}
               <div className="mt-6 p-4 bg-blue-50 rounded-xl">
-                <p className="text-sm text-blue-900 font-medium mb-2">Available Student Numbers:</p>
-                <div className="grid grid-cols-1 gap-1 text-xs text-blue-700">
-                  <div>• STU001 - Pedro Santos (Grade 1)</div>
-                  <div>• STU002 - Maria Reyes (Grade 2)</div>
-                  <div>• STU003 - Jose Cruz (Grade 3)</div>
-                </div>
+                <p className="text-sm text-blue-900">
+                  Enter your child's student number to link their account and monitor their progress.
+                </p>
               </div>
             </div>
           </motion.div>

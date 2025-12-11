@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion } from "motion/react";
-import { LogOut, User, BarChart3, MessageCircle, Calendar, Bell, Award, TrendingUp, Plus, Users } from "lucide-react";
+import { LogOut, User, BarChart3, MessageCircle, Calendar, Bell, Award, TrendingUp, Plus, Users, Star } from "lucide-react";
 import { User as UserType } from "../contexts/UserContext";
 import { useUser } from "../contexts/UserContext";
 import { AddStudentModal } from "./AddStudentModal";
+import { getStudentProgress, StudentProgress } from "../api/parent";
 
 interface ParentDashboardProps {
   user: UserType | null;
@@ -11,32 +12,67 @@ interface ParentDashboardProps {
 }
 
 export function ParentDashboard({ user: propUser, onLogout }: ParentDashboardProps) {
-  const [activeTab, setActiveTab] = useState<"overview" | "progress" | "messages" | "schedule">("overview");
+  const [activeTab, setActiveTab] = useState("overview" as "overview" | "progress" | "messages" | "schedule");
   const [showAddStudentModal, setShowAddStudentModal] = useState(false);
+  const [studentProgress, setStudentProgress] = useState<Record<string, StudentProgress>>({});
+  const [loadingProgress, setLoadingProgress] = useState(false);
   const { user, linkStudent } = useUser();
   
   const currentUser = user || propUser;
   const linkedStudents = currentUser?.linkedStudents || [];
   const isNewUser = currentUser?.isNewUser && linkedStudents.length === 0;
 
-  const handleAddStudent = (studentNumber: string) => {
-    return linkStudent(studentNumber);
+  // Fetch progress data for all linked students
+  useEffect(() => {
+    const fetchProgress = async () => {
+      if (linkedStudents.length === 0) return;
+      
+      setLoadingProgress(true);
+      try {
+        const progressData: Record<string, StudentProgress> = {};
+        
+        for (const student of linkedStudents) {
+          try {
+            const progress = await getStudentProgress(student.id);
+            progressData[student.id] = progress;
+          } catch (error) {
+            console.error(`Failed to fetch progress for student ${student.id}:`, error);
+          }
+        }
+        
+        setStudentProgress(progressData);
+      } catch (error) {
+        console.error('Error fetching student progress:', error);
+      } finally {
+        setLoadingProgress(false);
+      }
+    };
+
+    fetchProgress();
+  }, [linkedStudents.length]);
+
+  const handleAddStudent = async (studentNumber: string) => {
+    console.log('[ParentDashboard] handleAddStudent called with:', studentNumber);
+    const result = await linkStudent(studentNumber);
+    console.log('[ParentDashboard] linkStudent result:', result);
+    return result;
   };
 
-  // Mock data for demonstration
-  const childData = {
-    name: "Ana Garcia",
-    grade: 4,
-    averageScore: 87,
-    completedLessons: 23,
-    totalLessons: 30,
-    streak: 7,
-    recentActivities: [
-      { id: 1, subject: "Multiplication Tables", score: 92, date: "Dec 8, 2025" },
-      { id: 2, subject: "Fractions", score: 88, date: "Dec 7, 2025" },
-      { id: 3, subject: "Geometry Basics", score: 85, date: "Dec 6, 2025" },
-    ],
-  };
+  // Calculate aggregate stats from all students
+  const aggregateStats = linkedStudents.reduce((acc, student) => {
+    const progress = studentProgress[student.id];
+    if (progress) {
+      acc.totalQuizzes += progress.stats.totalQuizzes;
+      acc.totalLessons += progress.stats.totalLessons;
+      acc.totalScore += progress.stats.averageScore * progress.stats.totalQuizzes;
+      acc.scoreCount += progress.stats.totalQuizzes;
+    }
+    return acc;
+  }, { totalQuizzes: 0, totalLessons: 0, totalScore: 0, scoreCount: 0 });
+
+  const overallAverageScore = aggregateStats.scoreCount > 0 
+    ? Math.round(aggregateStats.totalScore / aggregateStats.scoreCount) 
+    : 0;
 
   return (
     <div className="min-h-screen">
@@ -160,83 +196,127 @@ export function ParentDashboard({ user: propUser, onLogout }: ParentDashboardPro
                   </div>
                 </div>
 
-                {/* Overview Cards */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  <div className="bg-white rounded-2xl shadow-lg p-6">
-                    <div className="flex items-center gap-3 mb-4">
-                      <div className="w-12 h-12 bg-green-100 rounded-xl flex items-center justify-center">
-                        <Award className="w-6 h-6 text-green-600" />
-                      </div>
-                      <div>
-                        <p className="text-sm text-gray-600">Average Score</p>
-                        <p className="text-2xl font-bold text-gray-900">{childData.averageScore}%</p>
-                      </div>
-                    </div>
-                    <p className="text-sm text-gray-600">Great progress! Keep it up!</p>
-                  </div>
-
-                  <div className="bg-white rounded-2xl shadow-lg p-6">
-                    <div className="flex items-center gap-3 mb-4">
-                      <div className="w-12 h-12 bg-blue-100 rounded-xl flex items-center justify-center">
-                        <BarChart3 className="w-6 h-6 text-blue-600" />
-                      </div>
-                      <div>
-                        <p className="text-sm text-gray-600">Lessons Completed</p>
-                        <p className="text-2xl font-bold text-gray-900">
-                          {childData.completedLessons}/{childData.totalLessons}
+                {/* Overview Stats */}
+                {linkedStudents.length > 0 && (
+                  <>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                      <div className="bg-white rounded-2xl shadow-lg p-6">
+                        <div className="flex items-center gap-3 mb-4">
+                          <div className="w-12 h-12 bg-green-100 rounded-xl flex items-center justify-center">
+                            <Award className="w-6 h-6 text-green-600" />
+                          </div>
+                          <div>
+                            <p className="text-sm text-gray-600">Average Score</p>
+                            <p className="text-2xl font-bold text-gray-900">
+                              {loadingProgress ? '...' : overallAverageScore > 0 ? `${overallAverageScore}%` : 'N/A'}
+                            </p>
+                          </div>
+                        </div>
+                        <p className="text-sm text-gray-600">
+                          {overallAverageScore >= 90 ? 'Excellent work!' : overallAverageScore >= 75 ? 'Great progress!' : overallAverageScore > 0 ? 'Keep it up!' : 'No quiz data yet'}
                         </p>
                       </div>
-                    </div>
-                    <div className="w-full bg-gray-200 rounded-full h-2">
-                      <div
-                        className="bg-blue-600 h-2 rounded-full"
-                        style={{ width: `${(childData.completedLessons / childData.totalLessons) * 100}%` }}
-                      />
-                    </div>
-                  </div>
 
-                  <div className="bg-white rounded-2xl shadow-lg p-6">
-                    <div className="flex items-center gap-3 mb-4">
-                      <div className="w-12 h-12 bg-orange-100 rounded-xl flex items-center justify-center">
-                        <Bell className="w-6 h-6 text-orange-600" />
+                      <div className="bg-white rounded-2xl shadow-lg p-6">
+                        <div className="flex items-center gap-3 mb-4">
+                          <div className="w-12 h-12 bg-blue-100 rounded-xl flex items-center justify-center">
+                            <BarChart3 className="w-6 h-6 text-blue-600" />
+                          </div>
+                          <div>
+                            <p className="text-sm text-gray-600">Lessons Completed</p>
+                            <p className="text-2xl font-bold text-gray-900">
+                              {loadingProgress ? '...' : aggregateStats.totalLessons}
+                            </p>
+                          </div>
+                        </div>
+                        <p className="text-sm text-gray-600">Across all students</p>
                       </div>
-                      <div>
-                        <p className="text-sm text-gray-600">Study Streak</p>
-                        <p className="text-2xl font-bold text-gray-900">{childData.streak} days</p>
+
+                      <div className="bg-white rounded-2xl shadow-lg p-6">
+                        <div className="flex items-center gap-3 mb-4">
+                          <div className="w-12 h-12 bg-purple-100 rounded-xl flex items-center justify-center">
+                            <TrendingUp className="w-6 h-6 text-purple-600" />
+                          </div>
+                          <div>
+                            <p className="text-sm text-gray-600">Quizzes Taken</p>
+                            <p className="text-2xl font-bold text-gray-900">
+                              {loadingProgress ? '...' : aggregateStats.totalQuizzes}
+                            </p>
+                          </div>
+                        </div>
+                        <p className="text-sm text-gray-600">Total assessments</p>
                       </div>
                     </div>
-                    <p className="text-sm text-gray-600">Consistent learning! 🔥</p>
-                  </div>
-                </div>
 
-                {/* Recent Activities */}
-                <div className="bg-white rounded-2xl shadow-lg p-6">
-                  <h3 className="font-bold text-lg mb-4">Recent Activities</h3>
-                  <div className="space-y-3">
-                    {childData.recentActivities.map((activity) => (
-                      <div
-                        key={activity.id}
-                        className="flex items-center justify-between p-4 bg-gray-50 rounded-xl"
-                      >
-                        <div>
-                          <p className="font-medium text-gray-900">{activity.subject}</p>
-                          <p className="text-sm text-gray-600">{activity.date}</p>
+                    {/* Recent Activities */}
+                    <div className="bg-white rounded-2xl shadow-lg p-6">
+                      <h3 className="font-bold text-lg mb-4">Recent Activities</h3>
+                      {loadingProgress ? (
+                        <div className="text-center py-8">
+                          <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto"></div>
+                          <p className="text-sm text-gray-600 mt-2">Loading activities...</p>
                         </div>
-                        <div
-                          className={`px-3 py-1 rounded-lg font-medium ${
-                            activity.score >= 90
-                              ? "bg-green-100 text-green-700"
-                              : activity.score >= 75
-                              ? "bg-blue-100 text-blue-700"
-                              : "bg-yellow-100 text-yellow-700"
-                          }`}
-                        >
-                          {activity.score}%
+                      ) : (
+                        <div className="space-y-3">
+                          {linkedStudents.flatMap(student => {
+                            const progress = studentProgress[student.id];
+                            return (progress?.recentActivities || []).map((activity, idx) => ({
+                              ...activity,
+                              studentName: student.name,
+                              key: `${student.id}-${idx}`
+                            }));
+                          })
+                          .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+                          .slice(0, 10)
+                          .map((activity) => (
+                            <div
+                              key={activity.key}
+                              className="flex items-center justify-between p-4 bg-gray-50 rounded-xl"
+                            >
+                              <div>
+                                <p className="font-medium text-gray-900">{activity.title}</p>
+                                <p className="text-sm text-gray-600">{activity.studentName} • {activity.date}</p>
+                              </div>
+                              <div>
+                                {activity.type === 'quiz' && activity.score !== undefined && (
+                                  <div
+                                    className={`px-3 py-1 rounded-lg font-medium ${
+                                      activity.score >= 90
+                                        ? "bg-green-100 text-green-700"
+                                        : activity.score >= 75
+                                        ? "bg-blue-100 text-blue-700"
+                                        : "bg-yellow-100 text-yellow-700"
+                                    }`}
+                                  >
+                                    {activity.score}%
+                                  </div>
+                                )}
+                                {activity.type === 'lesson' && activity.stars !== undefined && (
+                                  <div className="flex items-center gap-1 px-3 py-1 bg-yellow-100 rounded-lg">
+                                    {[...Array(3)].map((_, i) => (
+                                      <Star
+                                        key={i}
+                                        className={`w-4 h-4 ${
+                                          i < activity.stars! ? 'text-yellow-500 fill-yellow-500' : 'text-gray-300'
+                                        }`}
+                                      />
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                          {linkedStudents.every(s => !studentProgress[s.id]?.recentActivities?.length) && (
+                            <div className="text-center py-8 text-gray-500">
+                              <Bell className="w-12 h-12 mx-auto mb-2 text-gray-300" />
+                              <p>No recent activities yet</p>
+                            </div>
+                          )}
                         </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                      )}
+                    </div>
+                  </>
+                )}
               </>
             )}
           </motion.div>
@@ -246,18 +326,89 @@ export function ParentDashboard({ user: propUser, onLogout }: ParentDashboardPro
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            className="bg-white rounded-2xl shadow-lg p-6"
+            className="space-y-6"
           >
-            <h3 className="font-bold text-lg mb-4">Detailed Progress Analytics</h3>
-            <p className="text-gray-600">
-              View comprehensive reports on your child's learning progress, strengths, and areas for improvement.
-            </p>
-            <div className="mt-6 space-y-4">
-              <ProgressBar subject="Multiplication" progress={92} />
-              <ProgressBar subject="Fractions" progress={78} />
-              <ProgressBar subject="Geometry" progress={85} />
-              <ProgressBar subject="Word Problems" progress={71} />
-            </div>
+            {linkedStudents.length === 0 ? (
+              <div className="bg-white rounded-2xl shadow-lg p-8 text-center">
+                <div className="w-16 h-16 bg-purple-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                  <TrendingUp className="w-8 h-8 text-purple-600" />
+                </div>
+                <h3 className="font-bold text-xl mb-2">Detailed Progress Analytics</h3>
+                <p className="text-gray-600 mb-4">
+                  Link a student to start tracking their progress
+                </p>
+              </div>
+            ) : (
+              linkedStudents.map((student) => {
+                const progress = studentProgress[student.id];
+                return (
+                  <div key={student.id} className="bg-white rounded-2xl shadow-lg p-6">
+                    <div className="flex items-center justify-between mb-6">
+                      <div>
+                        <h3 className="font-bold text-lg">{student.name}</h3>
+                        <p className="text-sm text-gray-600">Grade {student.grade} • {student.studentNumber}</p>
+                      </div>
+                    </div>
+
+                    {loadingProgress ? (
+                      <div className="text-center py-8">
+                        <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto"></div>
+                        <p className="text-sm text-gray-600 mt-2">Loading progress...</p>
+                      </div>
+                    ) : progress ? (
+                      <>
+                        {/* Stats */}
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                          <div className="p-4 bg-green-50 rounded-xl">
+                            <p className="text-sm text-gray-600 mb-1">Avg Score</p>
+                            <p className="text-2xl font-bold text-green-700">{progress.stats.averageScore}%</p>
+                          </div>
+                          <div className="p-4 bg-blue-50 rounded-xl">
+                            <p className="text-sm text-gray-600 mb-1">Lessons</p>
+                            <p className="text-2xl font-bold text-blue-700">{progress.stats.totalLessons}</p>
+                          </div>
+                          <div className="p-4 bg-purple-50 rounded-xl">
+                            <p className="text-sm text-gray-600 mb-1">Quizzes</p>
+                            <p className="text-2xl font-bold text-purple-700">{progress.stats.totalQuizzes}</p>
+                          </div>
+                          <div className="p-4 bg-yellow-50 rounded-xl">
+                            <p className="text-sm text-gray-600 mb-1">Avg Stars</p>
+                            <p className="text-2xl font-bold text-yellow-700">{progress.stats.averageStars}</p>
+                          </div>
+                        </div>
+
+                        {/* Class Progress */}
+                        {progress.enrollments.length > 0 && (
+                          <div>
+                            <h4 className="font-semibold mb-3">Class Progress</h4>
+                            <div className="space-y-3">
+                              {progress.enrollments.map((enrollment, idx) => (
+                                <div key={idx}>
+                                  <div className="flex items-center justify-between mb-2">
+                                    <span className="font-medium text-sm">{enrollment.className}</span>
+                                    <span className="text-sm text-gray-600">{enrollment.progress}%</span>
+                                  </div>
+                                  <div className="w-full h-2 bg-gray-200 rounded-full overflow-hidden">
+                                    <div
+                                      className="h-full bg-gradient-to-r from-blue-600 to-purple-600 rounded-full transition-all duration-500"
+                                      style={{ width: `${enrollment.progress}%` }}
+                                    />
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div className="text-center py-8 text-gray-500">
+                        <p>No progress data available yet</p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
           </motion.div>
         )}
 
@@ -265,23 +416,28 @@ export function ParentDashboard({ user: propUser, onLogout }: ParentDashboardPro
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            className="bg-white rounded-2xl shadow-lg p-6"
+            className="bg-white rounded-2xl shadow-lg p-8 text-center"
           >
-            <h3 className="font-bold text-lg mb-4">Teacher Messages</h3>
-            <div className="space-y-4">
-              <MessageItem
-                from="Ms. Santos"
-                subject="Great progress this week!"
-                preview="Ana has shown excellent improvement in multiplication..."
-                date="Dec 8"
-              />
-              <MessageItem
-                from="Mr. Reyes"
-                subject="Upcoming quiz reminder"
-                preview="There will be a quiz on fractions next Monday..."
-                date="Dec 7"
-              />
+            <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
+              <MessageCircle className="w-8 h-8 text-green-600" />
             </div>
+            <h3 className="font-bold text-xl mb-2">Teacher Messages</h3>
+            <p className="text-gray-600 mb-4">
+              Communication with your child's teachers will appear here.
+            </p>
+            {linkedStudents.length === 0 ? (
+              <div className="p-4 bg-blue-50 rounded-xl">
+                <p className="text-sm text-blue-900">
+                  Link a student to start receiving messages from their teachers
+                </p>
+              </div>
+            ) : (
+              <div className="p-4 bg-gray-50 rounded-xl">
+                <p className="text-sm text-gray-600">
+                  No messages yet. Teachers will be able to send you updates about your child's progress.
+                </p>
+              </div>
+            )}
           </motion.div>
         )}
 
@@ -289,23 +445,28 @@ export function ParentDashboard({ user: propUser, onLogout }: ParentDashboardPro
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            className="bg-white rounded-2xl shadow-lg p-6"
+            className="bg-white rounded-2xl shadow-lg p-8 text-center"
           >
-            <h3 className="font-bold text-lg mb-4">Upcoming Schedule</h3>
-            <div className="space-y-4">
-              <ScheduleItem
-                title="Parent-Teacher Conference"
-                date="Dec 15, 2025"
-                time="2:00 PM"
-                type="meeting"
-              />
-              <ScheduleItem
-                title="Math Quiz: Decimals"
-                date="Dec 12, 2025"
-                time="10:00 AM"
-                type="quiz"
-              />
+            <div className="w-16 h-16 bg-orange-100 rounded-full flex items-center justify-center mx-auto mb-4">
+              <Calendar className="w-8 h-8 text-orange-600" />
             </div>
+            <h3 className="font-bold text-xl mb-2">Upcoming Schedule</h3>
+            <p className="text-gray-600 mb-4">
+              Parent-teacher meetings, quizzes, and important dates will be shown here.
+            </p>
+            {linkedStudents.length === 0 ? (
+              <div className="p-4 bg-blue-50 rounded-xl">
+                <p className="text-sm text-blue-900">
+                  Link a student to view their upcoming schedule
+                </p>
+              </div>
+            ) : (
+              <div className="p-4 bg-gray-50 rounded-xl">
+                <p className="text-sm text-gray-600">
+                  No upcoming events. Teachers will schedule meetings and activities here.
+                </p>
+              </div>
+            )}
           </motion.div>
         )}
       </div>
@@ -340,128 +501,5 @@ function TabButton({ active, onClick, icon, label }: TabButtonProps) {
       {icon}
       <span>{label}</span>
     </button>
-  );
-}
-
-interface StatCardProps {
-  title: string;
-  value: string;
-  icon: React.ReactNode;
-  trend: string;
-}
-
-function StatCard({ title, value, icon, trend }: StatCardProps) {
-  return (
-    <div className="bg-white rounded-2xl shadow-lg p-6">
-      <div className="flex items-start justify-between mb-4">
-        <div>
-          <p className="text-sm text-gray-600 mb-1">{title}</p>
-          <p className="text-3xl font-bold text-gray-900">{value}</p>
-        </div>
-        <div className="bg-gray-100 rounded-xl p-3">{icon}</div>
-      </div>
-      <p className="text-sm text-green-600">{trend}</p>
-    </div>
-  );
-}
-
-interface ActivityItemProps {
-  activity: {
-    id: number;
-    subject: string;
-    score: number;
-    date: string;
-  };
-}
-
-function ActivityItem({ activity }: ActivityItemProps) {
-  return (
-    <div className="flex items-center justify-between p-4 bg-gray-50 rounded-xl">
-      <div className="flex items-center gap-3">
-        <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
-          <Award className="w-5 h-5 text-blue-600" />
-        </div>
-        <div>
-          <p className="font-medium">{activity.subject}</p>
-          <p className="text-sm text-gray-600">{activity.date}</p>
-        </div>
-      </div>
-      <div className="text-right">
-        <p className="font-bold text-green-600">{activity.score}%</p>
-        <p className="text-xs text-gray-500">Score</p>
-      </div>
-    </div>
-  );
-}
-
-interface ProgressBarProps {
-  subject: string;
-  progress: number;
-}
-
-function ProgressBar({ subject, progress }: ProgressBarProps) {
-  return (
-    <div>
-      <div className="flex items-center justify-between mb-2">
-        <span className="font-medium">{subject}</span>
-        <span className="text-sm text-gray-600">{progress}%</span>
-      </div>
-      <div className="w-full h-2 bg-gray-200 rounded-full overflow-hidden">
-        <div
-          className="h-full bg-gradient-to-r from-blue-600 to-purple-600 rounded-full transition-all duration-500"
-          style={{ width: `${progress}%` }}
-        />
-      </div>
-    </div>
-  );
-}
-
-interface MessageItemProps {
-  from: string;
-  subject: string;
-  preview: string;
-  date: string;
-}
-
-function MessageItem({ from, subject, preview, date }: MessageItemProps) {
-  return (
-    <div className="p-4 bg-gray-50 rounded-xl hover:bg-gray-100 transition-colors cursor-pointer">
-      <div className="flex items-start justify-between mb-2">
-        <div className="flex items-center gap-2">
-          <MessageCircle className="w-5 h-5 text-blue-600" />
-          <span className="font-medium">{from}</span>
-        </div>
-        <span className="text-sm text-gray-500">{date}</span>
-      </div>
-      <p className="font-medium mb-1">{subject}</p>
-      <p className="text-sm text-gray-600">{preview}</p>
-    </div>
-  );
-}
-
-interface ScheduleItemProps {
-  title: string;
-  date: string;
-  time: string;
-  type: "meeting" | "quiz";
-}
-
-function ScheduleItem({ title, date, time, type }: ScheduleItemProps) {
-  return (
-    <div className="flex items-start gap-4 p-4 bg-gray-50 rounded-xl">
-      <div className={`w-12 h-12 rounded-lg flex items-center justify-center ${
-        type === "meeting" ? "bg-purple-100" : "bg-blue-100"
-      }`}>
-        {type === "meeting" ? (
-          <Calendar className="w-6 h-6 text-purple-600" />
-        ) : (
-          <Bell className="w-6 h-6 text-blue-600" />
-        )}
-      </div>
-      <div className="flex-1">
-        <p className="font-medium mb-1">{title}</p>
-        <p className="text-sm text-gray-600">{date} at {time}</p>
-      </div>
-    </div>
   );
 }

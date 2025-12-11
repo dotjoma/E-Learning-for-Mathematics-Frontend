@@ -39,6 +39,22 @@ export const authAPI = {
     return response.data;
   },
 
+  // Google OAuth login
+  googleLogin: async (data: { credential: string; role: 'student' | 'teacher' | 'parent' | '' }) => {
+    const response = await api.post('/api/auth/google', data);
+    return response.data;
+  },
+
+  // Facebook OAuth login
+  facebookLogin: async (data: { 
+    accessToken: string; 
+    userID: string; 
+    role: 'student' | 'teacher' | 'parent' | '' 
+  }) => {
+    const response = await api.post('/api/auth/facebook', data);
+    return response.data;
+  },
+
   // Get user profile
   getProfile: async () => {
     const response = await api.get('/api/auth/profile');

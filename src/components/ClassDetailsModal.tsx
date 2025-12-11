@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { X, Users, TrendingUp, TrendingDown, Trash2, UserMinus } from "lucide-react";
+import { X, Users, TrendingUp, TrendingDown, Trash2, UserMinus, Trophy, AlertCircle } from "lucide-react";
 import { motion } from "motion/react";
 import * as teacherAPI from "../api/teacher";
 
@@ -17,7 +17,7 @@ export function ClassDetailsModal({ open, onClose, classInfo, onDeleteClass, onD
   const [showConfirmDelete, setShowConfirmDelete] = useState(false);
   const [showConfirmDisenroll, setShowConfirmDisenroll] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [allStudents, setAllStudents] = useState([]);
+  const [allStudents, setAllStudents] = useState<any[]>([]);
 
   useEffect(() => {
     if (open && classInfo?.id) {
@@ -30,12 +30,12 @@ export function ClassDetailsModal({ open, onClose, classInfo, onDeleteClass, onD
       setLoading(true);
       const data = await teacherAPI.getClassStudents(classInfo.id);
       
-      // Format students with status based on score
+      // Format students with status based on progress (not score, since quiz isn't implemented yet)
       const formattedStudents = data.students.map((student: any) => ({
         ...student,
-        status: student.score >= 90 ? "excellent" :
-                student.score >= 75 ? "good" :
-                student.score >= 60 ? "average" :
+        status: student.progress >= 90 ? "excellent" :
+                student.progress >= 75 ? "good" :
+                student.progress >= 60 ? "average" :
                 "needs-support"
       }));
       
@@ -48,10 +48,12 @@ export function ClassDetailsModal({ open, onClose, classInfo, onDeleteClass, onD
     }
   };
 
-  // Sort students by score for top performers and needing support
+  // Sort students by quiz score for top performers and needing support
   const sortedByScore = [...allStudents].sort((a: any, b: any) => b.score - a.score);
   const topPerformers = sortedByScore.slice(0, 10);
-  const needingSupport = sortedByScore.slice(-10).reverse();
+  const needingSupport = [...allStudents]
+    .sort((a: any, b: any) => a.score - b.score)
+    .slice(0, 10);
 
   const handleDeleteClass = () => {
     onDeleteClass();
@@ -100,18 +102,14 @@ export function ClassDetailsModal({ open, onClose, classInfo, onDeleteClass, onD
           </div>
 
           {/* Stats */}
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 gap-4">
             <div className="bg-white/20 backdrop-blur-sm rounded-lg p-3">
               <p className="text-sm opacity-90">Average Progress</p>
               <p className="text-2xl font-bold">{classInfo?.progress}%</p>
             </div>
             <div className="bg-white/20 backdrop-blur-sm rounded-lg p-3">
-              <p className="text-sm opacity-90">Top Performers</p>
-              <p className="text-2xl font-bold">{topPerformers.length}</p>
-            </div>
-            <div className="bg-white/20 backdrop-blur-sm rounded-lg p-3">
-              <p className="text-sm opacity-90">Need Support</p>
-              <p className="text-2xl font-bold">{needingSupport.length}</p>
+              <p className="text-sm opacity-90">Total Students</p>
+              <p className="text-2xl font-bold">{allStudents.length}</p>
             </div>
           </div>
         </div>
@@ -176,37 +174,53 @@ export function ClassDetailsModal({ open, onClose, classInfo, onDeleteClass, onD
               )}
 
               {activeTab === "top" && (
-                <div className="space-y-3">
-                  <div className="bg-green-50 border border-green-200 rounded-lg p-4 mb-4">
-                    <p className="text-sm text-green-800">
-                      🏆 These students are excelling in your class! Consider them for advanced materials.
-                    </p>
-                  </div>
-                  {topPerformers.length > 0 ? (
-                    topPerformers.map((student: any, index) => (
-                      <StudentCard key={student.id} student={student} rank={index + 1} highlight="top" />
-                    ))
+                <>
+                  {topPerformers.length === 0 ? (
+                    <div className="text-center py-12">
+                      <Trophy className="w-16 h-16 text-gray-300 mx-auto mb-4" />
+                      <p className="text-gray-600 mb-2">No Quiz Data Yet</p>
+                      <p className="text-sm text-gray-500">
+                        Top performers will be shown here once students complete quizzes.
+                      </p>
+                    </div>
                   ) : (
-                    <p className="text-center text-gray-500 py-8">No top performers data yet</p>
+                    <div className="space-y-3">
+                      {topPerformers.map((student: any, index) => (
+                        <StudentCard 
+                          key={student.id} 
+                          student={student} 
+                          rank={index + 1} 
+                          highlight="top"
+                        />
+                      ))}
+                    </div>
                   )}
-                </div>
+                </>
               )}
 
               {activeTab === "support" && (
-                <div className="space-y-3">
-                  <div className="bg-orange-50 border border-orange-200 rounded-lg p-4 mb-4">
-                    <p className="text-sm text-orange-800">
-                      ⚠️ These students may benefit from additional support and personalized attention.
-                    </p>
-                  </div>
-                  {needingSupport.length > 0 ? (
-                    needingSupport.map((student: any, index) => (
-                      <StudentCard key={student.id} student={student} rank={index + 1} highlight="support" />
-                    ))
+                <>
+                  {needingSupport.length === 0 ? (
+                    <div className="text-center py-12">
+                      <AlertCircle className="w-16 h-16 text-gray-300 mx-auto mb-4" />
+                      <p className="text-gray-600 mb-2">No Students Need Support</p>
+                      <p className="text-sm text-gray-500">
+                        All students are performing well! Students needing support will be shown here based on quiz scores.
+                      </p>
+                    </div>
                   ) : (
-                    <p className="text-center text-gray-500 py-8">No students needing support</p>
+                    <div className="space-y-3">
+                      {needingSupport.map((student: any, index) => (
+                        <StudentCard 
+                          key={student.id} 
+                          student={student} 
+                          rank={index + 1} 
+                          highlight="support"
+                        />
+                      ))}
+                    </div>
                   )}
-                </div>
+                </>
               )}
             </>
           )}

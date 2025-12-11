@@ -167,8 +167,8 @@ export function ClassroomPage({ onAddClass }: ClassroomPageProps) {
               onChange={(e) => setSelectedClass(e.target.value)}
               className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
-              {classes.map((cls) => (
-                <option key={cls.id} value={cls.id}>
+              {classes.map((cls, index) => (
+                <option key={`${cls.id}-${index}`} value={cls.id}>
                   {cls.name} ({cls.count})
                 </option>
               ))}

@@ -116,6 +116,66 @@ export const assignLesson = async (lessonId: string, classIds: string[]) => {
   return response.json();
 };
 
+// Upload quiz media
+export const uploadQuizMedia = async (file: File): Promise<{ url: string; type: string }> => {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const base64Data = reader.result as string;
+        const response = await fetch(`${API_URL}/api/teacher/quiz/upload`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${getAuthToken()}`,
+          },
+          body: JSON.stringify({
+            fileName: file.name,
+            fileType: file.type,
+            fileData: base64Data
+          }),
+        });
+
+        if (!response.ok) {
+          throw new Error('Upload failed');
+        }
+
+        const data = await response.json();
+        
+        if (data.success) {
+          resolve({
+            url: data.file.url,
+            type: file.type.startsWith('image/') ? 'image' : 'video'
+          });
+        } else {
+          reject(new Error('Upload failed'));
+        }
+      } catch (error) {
+        reject(error);
+      }
+    };
+    reader.onerror = () => reject(new Error('Failed to read file'));
+    reader.readAsDataURL(file);
+  });
+};
+
+// Get all quizzes
+export const getQuizzes = async () => {
+  const response = await fetch(`${API_URL}/api/teacher/quizzes`, {
+    method: 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${getAuthToken()}`,
+    },
+  });
+
+  if (!response.ok) {
+    throw new Error('Failed to fetch quizzes');
+  }
+
+  return response.json();
+};
+
 // Create quiz
 export const createQuiz = async (quizData: {
   title: string;
@@ -136,6 +196,56 @@ export const createQuiz = async (quizData: {
 
   if (!response.ok) {
     throw new Error('Failed to create quiz');
+  }
+
+  return response.json();
+};
+
+// Delete quiz
+export const deleteQuiz = async (quizId: string) => {
+  const response = await fetch(`${API_URL}/api/teacher/quiz/${quizId}`, {
+    method: 'DELETE',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${getAuthToken()}`,
+    },
+  });
+
+  if (!response.ok) {
+    throw new Error('Failed to delete quiz');
+  }
+
+  return response.json();
+};
+
+// Get quiz assignments
+export const getQuizAssignments = async (quizId: string) => {
+  const response = await fetch(`${API_URL}/api/teacher/quiz/${quizId}/assignments`, {
+    headers: {
+      'Authorization': `Bearer ${getAuthToken()}`,
+    },
+  });
+
+  if (!response.ok) {
+    throw new Error('Failed to fetch quiz assignments');
+  }
+
+  return response.json();
+};
+
+// Assign quiz to classes
+export const assignQuiz = async (quizId: string, classIds: string[], dueDate?: string) => {
+  const response = await fetch(`${API_URL}/api/teacher/quiz/${quizId}/assign`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${getAuthToken()}`,
+    },
+    body: JSON.stringify({ classIds, dueDate }),
+  });
+
+  if (!response.ok) {
+    throw new Error('Failed to assign quiz');
   }
 
   return response.json();

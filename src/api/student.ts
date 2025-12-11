@@ -60,3 +60,73 @@ export const updateGrade = async (grade: number) => {
 
   return response.json();
 };
+
+// Complete a lesson
+export const completeLesson = async (lessonId: number, stars: number) => {
+  const response = await fetch(`${API_URL}/api/student/lesson/${lessonId}/complete`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${getAuthToken()}`,
+    },
+    body: JSON.stringify({ stars }),
+  });
+
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(error.error || 'Failed to complete lesson');
+  }
+
+  return response.json();
+};
+
+// Get assigned quizzes
+export const getQuizzes = async () => {
+  const response = await fetch(`${API_URL}/api/student/quizzes`, {
+    headers: {
+      'Authorization': `Bearer ${getAuthToken()}`,
+    },
+  });
+
+  if (!response.ok) {
+    throw new Error('Failed to fetch quizzes');
+  }
+
+  return response.json();
+};
+
+// Get quiz details with questions
+export const getQuiz = async (quizId: string) => {
+  const response = await fetch(`${API_URL}/api/student/quiz/${quizId}`, {
+    headers: {
+      'Authorization': `Bearer ${getAuthToken()}`,
+    },
+  });
+
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(error.error || 'Failed to fetch quiz');
+  }
+
+  const data = await response.json();
+  return data.quiz; // Extract quiz from response
+};
+
+// Submit quiz answers
+export const submitQuiz = async (quizId: string, answers: Array<{ questionId: string; answer: string }>) => {
+  const response = await fetch(`${API_URL}/api/student/quiz/${quizId}/submit`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${getAuthToken()}`,
+    },
+    body: JSON.stringify({ answers }),
+  });
+
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(error.error || 'Failed to submit quiz');
+  }
+
+  return response.json();
+};

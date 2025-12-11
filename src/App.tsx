@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
+import { GoogleOAuthProvider } from '@react-oauth/google';
 import { HomePage } from "./components/HomePage";
 import { ParentsInfoPage } from "./components/ParentsInfoPage";
 import { TeachersInfoPage } from "./components/TeachersInfoPage";
@@ -9,16 +10,18 @@ import { ParentDashboard } from "./components/ParentDashboard";
 import { TeacherDashboard } from "./components/TeacherDashboard";
 import { StudentDashboard } from "./components/StudentDashboard";
 import { ClassCodePage } from "./components/ClassCodePage";
-import { UserProvider, User } from "./contexts/UserContext";
+import { UserProvider, User, useUser } from "./contexts/UserContext";
 import { tokenManager, authAPI } from "./api/auth";
 import * as studentAPI from "./api/student";
+
+const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
 
 export type UserRole = "parent" | "teacher" | "student" | null;
 export type Page = "home" | "parents-info" | "teachers-info" | "auth" | "grade-selection" | "parent-dashboard" | "teacher-dashboard" | "student-dashboard" | "class-code";
 
 function AppContent() {
   const [currentPage, setCurrentPage] = useState<Page>("home");
-  const [user, setUser] = useState<User | null>(null);
+  const { user, setUser } = useUser();
   const [loading, setLoading] = useState(true);
 
   // Check for existing token on mount
@@ -198,8 +201,10 @@ function AppContent() {
 
 export default function App() {
   return (
-    <UserProvider>
-      <AppContent />
-    </UserProvider>
+    <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
+      <UserProvider>
+        <AppContent />
+      </UserProvider>
+    </GoogleOAuthProvider>
   );
 }

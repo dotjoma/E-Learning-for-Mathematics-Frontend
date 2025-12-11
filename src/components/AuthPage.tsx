@@ -1,5 +1,7 @@
 import React, { useState } from "react";
 import { motion } from "motion/react";
+import { GoogleLogin } from '@react-oauth/google';
+import FacebookLogin from '@greatsumini/react-facebook-login';
 import {
   ArrowLeft,
   Mail,
@@ -36,6 +38,9 @@ export function AuthPage({
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showRoleDialog, setShowRoleDialog] = useState(false);
+  const [googleCredential, setGoogleCredential] = useState<string | null>(null);
+  const [facebookData, setFacebookData] = useState<{ accessToken: string; userID: string } | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -99,8 +104,138 @@ export function AuthPage({
     }
   };
 
-  const handleSocialLogin = (provider: "google" | "facebook") => {
-    setError(`${provider} login is not yet implemented. Please use email/password authentication.`);
+  const handleGoogleSuccess = async (credentialResponse: any) => {
+    try {
+      console.log('Google response:', credentialResponse);
+      
+      if (!credentialResponse.credential) {
+        setError('No credential received from Google');
+        return;
+      }
+      
+      setLoading(true);
+      
+      // Try to login without role first (for existing users)
+      try {
+        const response = await authAPI.googleLogin({
+          credential: credentialResponse.credential,
+          role: '', // Empty role for existing users
+        });
+
+        // Existing user - login successful
+        tokenManager.setToken(response.token);
+        onLogin(response.user);
+      } catch (err: any) {
+        // If error is about missing role, show role selection dialog
+        if (err.response?.status === 400 && err.response?.data?.error?.includes('role')) {
+          setGoogleCredential(credentialResponse.credential);
+          setShowRoleDialog(true);
+        } else {
+          throw err;
+        }
+      } finally {
+        setLoading(false);
+      }
+    } catch (err: any) {
+      console.error('Google login error:', err);
+      setError('Failed to authenticate with Google');
+      setLoading(false);
+    }
+  };
+
+  const handleGoogleError = () => {
+    console.error('Google login failed');
+    setError('Google login failed. Please try again.');
+  };
+
+  const handleRoleSelection = async (selectedRole: Role) => {
+    if (!googleCredential && !facebookData) {
+      setError('No authentication credential found');
+      return;
+    }
+    
+    setLoading(true);
+    setError(null);
+    
+    try {
+      let response;
+      
+      if (googleCredential) {
+        response = await authAPI.googleLogin({
+          credential: googleCredential,
+          role: selectedRole,
+        });
+      } else if (facebookData) {
+        response = await authAPI.facebookLogin({
+          accessToken: facebookData.accessToken,
+          userID: facebookData.userID,
+          role: selectedRole,
+        });
+      }
+
+      if (response) {
+        tokenManager.setToken(response.token);
+        onLogin(response.user);
+        setShowRoleDialog(false);
+      }
+    } catch (err: any) {
+      console.error('OAuth login error:', err);
+      const errorMessage = err.response?.data?.error || err.message || 'Failed to login';
+      setError(errorMessage);
+      setShowRoleDialog(false);
+    } finally {
+      setLoading(false);
+      setGoogleCredential(null);
+      setFacebookData(null);
+    }
+  };
+
+  const handleFacebookSuccess = async (response: any) => {
+    try {
+      console.log('Facebook response:', response);
+      
+      if (!response.accessToken || !response.userID) {
+        setError('No credentials received from Facebook');
+        return;
+      }
+      
+      setLoading(true);
+      
+      // Try to login without role first (for existing users)
+      try {
+        const loginResponse = await authAPI.facebookLogin({
+          accessToken: response.accessToken,
+          userID: response.userID,
+          role: '', // Empty role for existing users
+        });
+
+        // Existing user - login successful
+        tokenManager.setToken(loginResponse.token);
+        onLogin(loginResponse.user);
+      } catch (err: any) {
+        // If error is about missing role, show role selection dialog
+        if (err.response?.status === 400 && err.response?.data?.error?.includes('role')) {
+          setFacebookData({
+            accessToken: response.accessToken,
+            userID: response.userID,
+          });
+          setShowRoleDialog(true);
+        } else {
+          throw err;
+        }
+      } finally {
+        setLoading(false);
+      }
+    } catch (err: any) {
+      console.error('Facebook login error:', err);
+      setError('Failed to authenticate with Facebook');
+      setLoading(false);
+    }
+  };
+
+  const handleFacebookError = (error: any) => {
+    console.error('Facebook login failed:', error);
+    setError('Facebook login failed. Please try again.');
   };
 
   return (
@@ -304,14 +439,43 @@ export function AuthPage({
             </div>
 
             <div className="mt-6 grid grid-cols-2 gap-4">
-              <SocialButton
-                provider="Google"
-                onClick={() => handleSocialLogin("google")}
-              />
-              <SocialButton
-                provider="Facebook"
-                onClick={() => handleSocialLogin("facebook")}
-              />
+              <div className="flex items-center justify-center">
+                <GoogleLogin
+                  onSuccess={handleGoogleSuccess}
+                  onError={handleGoogleError}
+                  useOneTap={false}
+                  theme="outline"
+                  size="large"
+                  text="signin_with"
+                  shape="rectangular"
+                />
+              </div>
+              <div className="flex items-center justify-center">
+                <FacebookLogin
+                  appId={import.meta.env.VITE_FACEBOOK_APP_ID || ''}
+                  onSuccess={handleFacebookSuccess}
+                  onFail={handleFacebookError}
+                  onProfileSuccess={(response: any) => {
+                    console.log('Facebook profile:', response);
+                  }}
+                  render={({ onClick }) => (
+                    <button
+                      type="button"
+                      onClick={onClick}
+                      className="flex items-center justify-center gap-2 px-4 py-2 border border-gray-300 rounded-xl hover:bg-gray-50 transition-colors w-full"
+                    >
+                      <svg
+                        className="w-5 h-5"
+                        fill="#1877F2"
+                        viewBox="0 0 24 24"
+                      >
+                        <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
+                      </svg>
+                      <span className="text-sm">Facebook</span>
+                    </button>
+                  )}
+                />
+              </div>
             </div>
           </div>
 
@@ -466,6 +630,46 @@ export function AuthPage({
         </div>
       </Dialog>
 
+      {/* Role Selection Dialog for Google Login */}
+      <Dialog open={showRoleDialog} onOpenChange={setShowRoleDialog}>
+        <div className="p-6">
+          <h2 className="text-2xl font-bold mb-4">
+            Select Your Role
+          </h2>
+          <p className="text-gray-600 mb-6">
+            Please select your role to continue with Google login
+          </p>
+          <div className="space-y-3">
+            <button
+              onClick={() => handleRoleSelection('student')}
+              disabled={loading}
+              className="w-full py-3 px-4 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Student
+            </button>
+            <button
+              onClick={() => handleRoleSelection('teacher')}
+              disabled={loading}
+              className="w-full py-3 px-4 bg-purple-50 hover:bg-purple-100 text-purple-700 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Teacher
+            </button>
+            <button
+              onClick={() => handleRoleSelection('parent')}
+              disabled={loading}
+              className="w-full py-3 px-4 bg-green-50 hover:bg-green-100 text-green-700 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Parent
+            </button>
+          </div>
+          {loading && (
+            <p className="mt-4 text-center text-sm text-gray-500">
+              Logging in...
+            </p>
+          )}
+        </div>
+      </Dialog>
+
     </div>
   );
 }
@@ -509,53 +713,7 @@ function InputField({
   );
 }
 
-interface SocialButtonProps {
-  provider: "Google" | "Facebook";
-  onClick: () => void;
-}
 
-function SocialButton({
-  provider,
-  onClick,
-}: SocialButtonProps) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex items-center justify-center gap-2 px-4 py-2 border border-gray-300 rounded-xl hover:bg-gray-50 transition-colors"
-    >
-      {provider === "Google" ? (
-        <svg className="w-5 h-5" viewBox="0 0 24 24">
-          <path
-            fill="#4285F4"
-            d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-          />
-          <path
-            fill="#34A853"
-            d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-          />
-          <path
-            fill="#FBBC05"
-            d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-          />
-          <path
-            fill="#EA4335"
-            d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-          />
-        </svg>
-      ) : (
-        <svg
-          className="w-5 h-5"
-          fill="#1877F2"
-          viewBox="0 0 24 24"
-        >
-          <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
-        </svg>
-      )}
-      <span className="text-sm">{provider}</span>
-    </button>
-  );
-}
 
 function FeatureBullet({ text }: { text: string }) {
   return (
